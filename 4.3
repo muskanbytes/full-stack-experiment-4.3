@@ -1,0 +1,55 @@
+// test.js
+const axios = require('axios');
+
+const BASE = 'http://localhost:3000';
+const seatId = 'A1';
+
+// Simulate multiple users trying to lock the same seat at once
+const users = ['user1', 'user2', 'user3', 'user4', 'user5'];
+
+async function tryLock(user) {
+  try {
+    const r = await axios.post(`${BASE}/lock`, { seatId, userId: user }, { timeout: 5000 });
+    return { user, status: 'ok', data: r.data };
+  } catch (err) {
+    if (err.response) {
+      return { user, status: 'error', code: err.response.status, data: err.response.data };
+    } else {
+      return { user, status: 'error', message: err.message };
+    }
+  }
+}
+
+async function run() {
+  console.log(`Attempting concurrent locks on seat ${seatId} by users: ${users.join(', ')}`);
+
+  const promises = users.map(u => tryLock(u));
+  const results = await Promise.all(promises);
+
+  console.log('\nLock attempts results:');
+  for (const r of results) {
+    console.log(JSON.stringify(r, null, 2));
+  }
+
+  // find who got the lock
+  const successful = results.find(r => r.status === 'ok');
+  if (!successful) {
+    console.log('No successful locks. Exiting.');
+    return;
+  }
+
+  console.log(`\nUser ${successful.user} will now attempt to confirm the seat.`);
+
+  try {
+    const conf = await axios.post(`${BASE}/confirm`, { seatId, userId: successful.user }, { timeout: 5000 });
+    console.log('Confirm response:', conf.data);
+  } catch (err) {
+    console.log('Confirm error:', err.response ? err.response.data : err.message);
+  }
+
+  // Now show seat status
+  const s = await axios.get(`${BASE}/seats`);
+  console.log('\nSeats snapshot (filtered for A1):', s.data.seats.filter(x => x.id === seatId));
+}
+
+run().catch(e => console.error(e));
